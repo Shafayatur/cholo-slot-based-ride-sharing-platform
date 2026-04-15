@@ -253,11 +253,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
           routeDurationMin = durationMin;
         });
 
-        // Calculate estimated earnings if departure time and seats are available
-        if (departureController.text.isNotEmpty &&
-            seatsController.text.isNotEmpty) {
-          await _calculateEstimatedEarnings(distanceKm);
-        }
+        // Calculate estimated earnings immediately with defaults
+        // Use departure time if set, otherwise use current time
+        String departureTime = departureController.text.isNotEmpty
+            ? departureController.text.trim()
+            : DateTime.now()
+                  .add(const Duration(hours: 1))
+                  .toUtc()
+                  .toIso8601String();
+
+        int seats = seatsController.text.isNotEmpty
+            ? (int.tryParse(seatsController.text.trim()) ?? 4)
+            : 4;
+
+        await _calculateEstimatedEarnings(distanceKm, departureTime, seats);
       } else {
         showMessage("Failed to fetch route");
       }
@@ -266,16 +275,18 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
   }
 
-  Future<void> _calculateEstimatedEarnings(double distanceKm) async {
+  Future<void> _calculateEstimatedEarnings(
+    double distanceKm,
+    String departureTime,
+    int seats,
+  ) async {
     try {
-      final seats = int.tryParse(seatsController.text.trim()) ?? 4;
-
       final response = await http.post(
         Uri.parse("http://10.0.2.2:5000/api/rides/estimate-fare"),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "routeDistanceKm": distanceKm,
-          "departureTime": departureController.text.trim(),
+          "departureTime": departureTime,
           "totalSeats": seats,
         }),
       );

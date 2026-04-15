@@ -4,15 +4,14 @@ import 'dart:convert';
 class PaymentApiService {
   static const String baseUrl = "http://10.0.2.2:5000/api";
 
-  // Get all rides for passenger to select from (temp implementation)
+  // Get all rides for passenger to select from
   static Future<List<Map<String, dynamic>>> getAvailableRides() async {
     try {
       final response = await http.get(Uri.parse('$baseUrl/rides'));
 
       if (response.statusCode == 200) {
-        // This is a temp workaround - in reality, would filter rides
-        // For now, we'll return empty and let frontend show sample data
-        return [];
+        final data = jsonDecode(response.body);
+        return List<Map<String, dynamic>>.from(data['rides'] ?? []);
       } else {
         throw Exception('Failed to load rides: ${response.statusCode}');
       }

@@ -109,6 +109,9 @@ function calculatePassengerFare({
  * Calculate fare estimation range for ride creation
  * Shows driver the expected minimum and maximum earnings
  * 
+ * Minimum: 1 passenger × 1 km (worst case scenario)
+ * Maximum: all seats booked × full route distance (best case scenario)
+ * 
  * @param {Object} params {
  *   routeDistanceKm: number,
  *   departureTime: Date,
@@ -125,21 +128,21 @@ function calculateFareEstimation({
         throw new Error('Route distance must be a positive number');
     }
 
-    // Minimum: 1 passenger with maximum surcharge (empty seats)
+    // Minimum: 1 passenger traveling only 1 km with maximum seat surcharge
     const minFarePerPassenger = calculatePassengerFare({
-        distanceKm: routeDistanceKm,
+        distanceKm: 1, // Minimum 1 km
         departureTime,
         seatsBooked: 0, // No seats booked yet = maximum surcharge
         totalSeats,
     });
     const minEstimatedEarning = minFarePerPassenger; // Only 1 passenger
 
-    // Maximum: All seats booked (totalSeats passengers)
-    // Each pays the fare with progressively lower surcharge as more passengers join
+    // Maximum: All seats booked with full route distance
+    // Each passenger pays for the full route distance with progressively lower surcharge as more passengers join
     let totalMaxEarning = 0;
     for (let i = 0; i < totalSeats; i++) {
         const fare = calculatePassengerFare({
-            distanceKm: routeDistanceKm,
+            distanceKm: routeDistanceKm, // Full route distance
             departureTime,
             seatsBooked: i, // i-th passenger sees i seats already booked
             totalSeats,

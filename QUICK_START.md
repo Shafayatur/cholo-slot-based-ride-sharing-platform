@@ -9,7 +9,19 @@ cd backend
 npx prisma migrate deploy
 ```
 
-### 2. Start Backend
+### 2. Seed Database (Create Test Rides)
+
+```bash
+cd backend
+npm run seed
+```
+
+This creates:
+- **Driver**: Ahmed Khan (driver@example.com)
+- **Passenger**: Fatima Hassan (passenger@example.com)
+- **3 Sample Rides** with real coordinates and calculated earnings
+
+### 3. Start Backend
 
 ```bash
 cd backend
@@ -18,7 +30,7 @@ npm run dev
 
 Server will run on `http://localhost:5000`
 
-### 3. Start Frontend
+### 4. Start Frontend
 
 In a new terminal:
 
@@ -27,41 +39,63 @@ cd frontend
 flutter run
 ```
 
+## Estimated Earnings Calculation
+
+The platform now correctly calculates driver earnings:
+
+- **Minimum Earning**: 1 passenger × 1 km (worst case scenario)
+- **Maximum Earning**: All available seats × Full route distance (best case)
+
+This accounts for:
+- Distance traveled (per-km charge)
+- Number of passenger seats (seat surcharge)
+- Peak vs off-peak hours (time multiplier)
+- Base fare minimum
+
 ## Quick Test Flow (5 minutes)
 
-### Step 1: Create a Ride (Driver Mode)
+### Step 1: View Available Rides (Passenger Mode)
 
-1. Open app and stay on "Driver Mode" tab
+1. Open app and go to **"Book Ride"** tab
+2. See 3 sample rides with:
+   - Real driver info (Ahmed Khan)
+   - Estimated min/max earnings
+   - Available seats and routes
+
+3. Tap on any ride to see fare preview
+
+### Step 2: Create Your Own Ride (Driver Mode)
+
+1. Switch to **"Driver Mode"** tab
 2. Fill in ride details:
-   - **From**: Kathmandu Bus Station
-   - **To**: Bhaktapur Durbar Square
-   - **Distance**: 15.5 km
+   - **From**: Pick origin location
+   - **To**: Pick destination location
    - **Time**: Pick any future time
-   - **Seats**: 4
+   - **Seats**: Number of seats available
 
 3. Click "Create Ride"
-4. **Note down the Ride ID and estimates**
+4. **View the estimated min/max earnings** calculated instantly
 
-### Step 2: Book a Ride (Passenger Mode)
+### Step 3: Book a Ride (Passenger Mode)
 
-1. Switch to "Book Ride" tab
-2. Select the ride you just created
-3. Review the fare estimate
+1. Switch to **"Book Ride"** tab
+2. Select the ride you just created (or use a sample ride)
+3. Review the fare estimate  
 4. Click "Proceed to Booking"
 
-### Step 3: Confirm Booking
+### Step 4: Confirm Booking
 
 1. Review all details
 2. Click "Confirm & Pay"
 3. Wait for booking to be created
 
-### Step 4: Make Payment
+### Step 5: Make Payment
 
 1. Select "Mock Payment (Test)"
 2. Click "Pay Rs [AMOUNT]"
 3. *Note: 80% success rate for testing*
 
-### Step 5: View Confirmation
+### Step 6: View Confirmation
 
 1. Check booking status
 2. View transaction details
