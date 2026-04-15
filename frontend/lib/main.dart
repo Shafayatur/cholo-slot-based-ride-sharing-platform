@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'screens/passenger_rides_screen.dart';
+import 'screens/driver_earnings_screen.dart';
 
 void main() {
   runApp(const CholoApp());
@@ -17,11 +19,68 @@ class CholoApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Cholo',
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.green),
-      home: const DriverRidePage(),
+      home: const CholoMainPage(),
     );
   }
 }
 
+/// Main page with tab navigation for Driver and Passenger modes
+class CholoMainPage extends StatefulWidget {
+  const CholoMainPage({super.key});
+
+  @override
+  State<CholoMainPage> createState() => _CholoMainPageState();
+}
+
+class _CholoMainPageState extends State<CholoMainPage>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Cholo - Ride Sharing'),
+        centerTitle: true,
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(icon: Icon(Icons.directions_car), text: 'Driver Mode'),
+            Tab(icon: Icon(Icons.person), text: 'Book Ride'),
+            Tab(icon: Icon(Icons.wallet), text: 'My Earnings'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          // Driver mode
+          const DriverRidePage(),
+
+          // Passenger mode
+          const PassengerRidesScreen(),
+
+          // Earnings dashboard
+          const DriverEarningsScreen(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Original DriverRidePage - kept intact
 class DriverRidePage extends StatefulWidget {
   const DriverRidePage({super.key});
 
@@ -44,6 +103,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<LatLng> routePoints = [];
   double? routeDistanceKm;
   double? routeDurationMin;
+  double? estimatedMinEarning;
+  double? estimatedMaxEarning;
   List<Map<String, dynamic>> searchResults = [];
   bool isSearching = false;
   final MapController mapController = MapController();
@@ -183,17 +244,68 @@ class _DriverRidePageState extends State<DriverRidePage> {
         final summary = route["summary"];
 
         final polylinePoints = decodeEncodedPolyline(encodedGeometry);
+        final distanceKm = (summary["distance"] ?? 0) / 1000.0;
+        final durationMin = (summary["duration"] ?? 0) / 60.0;
 
         setState(() {
           routePoints = polylinePoints;
-          routeDistanceKm = (summary["distance"] ?? 0) / 1000.0;
-          routeDurationMin = (summary["duration"] ?? 0) / 60.0;
+          routeDistanceKm = distanceKm;
+          routeDurationMin = durationMin;
         });
+
+        // Calculate estimated earnings if departure time and seats are available
+        if (departureController.text.isNotEmpty &&
+            seatsController.text.isNotEmpty) {
+          await _calculateEstimatedEarnings(distanceKm);
+        }
       } else {
         showMessage("Failed to fetch route");
       }
     } catch (e) {
       showMessage("Could not fetch real route");
+    }
+  }
+
+  Future<void> _calculateEstimatedEarnings(double distanceKm) async {
+    try {
+      final seats = int.tryParse(seatsController.text.trim()) ?? 4;
+
+      final response = await http.post(
+        Uri.parse("http://10.0.2.2:5000/api/rides/estimate-fare"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "routeDistanceKm": distanceKm,
+          "departureTime": departureController.text.trim(),
+          "totalSeats": seats,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final estimation = data["estimation"];
+
+        setState(() {
+          estimatedMinEarning = (estimation["minEstimatedEarning"] ?? 0)
+              .toDouble();
+          estimatedMaxEarning = (estimation["maxEstimatedEarning"] ?? 0)
+              .toDouble();
+        });
+
+        // Show snackbar with estimated earnings
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '💰 Estimated earnings: Rs ${estimatedMinEarning?.toStringAsFixed(0)} - Rs ${estimatedMaxEarning?.toStringAsFixed(0)}',
+              ),
+              duration: const Duration(seconds: 4),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      // Silently fail - earnings calculation is optional
     }
   }
 
@@ -504,7 +616,18 @@ class _DriverRidePageState extends State<DriverRidePage> {
           rideStatus = data["ride"]["status"];
         });
         await fetchBookingRequests();
-        showMessage("Ride created successfully");
+
+        // Show earnings dialog
+        final fareEstimation = data["fareEstimation"];
+        if (fareEstimation != null && mounted) {
+          _showEarningsDialog(
+            rideId!,
+            fareEstimation['minEstimatedEarning'] ?? 0,
+            fareEstimation['maxEstimatedEarning'] ?? 0,
+          );
+        } else {
+          showMessage("Ride created successfully");
+        }
       } else {
         showMessage(data["message"] ?? "Failed to create ride");
       }
@@ -513,6 +636,121 @@ class _DriverRidePageState extends State<DriverRidePage> {
     } finally {
       setState(() => isLoading = false);
     }
+  }
+
+  void _showEarningsDialog(int rideId, double minEarning, double maxEarning) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ride Created Successfully! 🎉'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.green[50],
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Ride ID: ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Text(
+                      '#$rideId',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Estimated Earnings',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              _earningsRow(
+                'Minimum (with surcharge):',
+                'Rs ${minEarning.toStringAsFixed(0)}',
+                Colors.orange,
+              ),
+              const SizedBox(height: 8),
+              _earningsRow(
+                'Maximum (fully booked):',
+                'Rs ${maxEarning.toStringAsFixed(0)}',
+                Colors.green,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue[50],
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 20, color: Colors.blue[700]),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Actual earnings will be calculated when passengers book and complete payments.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue[700],
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _earningsRow(String label, String amount, Color color) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 13)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            amount,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> updateRoute() async {
@@ -896,6 +1134,44 @@ class _DriverRidePageState extends State<DriverRidePage> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          if (estimatedMinEarning != null &&
+                              estimatedMaxEarning != null) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.green[50],
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: Colors.green[300]!,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.trending_up,
+                                    color: Colors.green[700],
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '💰 Est. Earning: Rs ${estimatedMinEarning!.toStringAsFixed(0)} - Rs ${estimatedMaxEarning!.toStringAsFixed(0)}',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.green[700],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ],
                     ),

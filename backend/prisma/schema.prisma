@@ -18,6 +18,15 @@ enum BookingStatus {
   PENDING
   ACCEPTED
   REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
 }
 
 model User {
@@ -47,11 +56,18 @@ model Ride {
   departureTime    DateTime
   seats            Int
   status           RideStatus        @default(PLANNED)
+  
+  // Fare estimation fields
+  estimatedMinEarning Float?         // Minimum estimated earning for driver
+  estimatedMaxEarning Float?         // Maximum estimated earning for driver
+  totalEarning        Float          @default(0)  // Actual total from confirmed payments
+  
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
   driver           User              @relation(fields: [driverId], references: [id])
   bookingRequests  BookingRequest[]
+  bookings         Booking[]
 }
 
 model BookingRequest {
@@ -66,4 +82,45 @@ model BookingRequest {
   passenger     User          @relation("PassengerBookings", fields: [passengerId], references: [id])
 
   @@unique([rideId, passengerId])
+}
+
+// Booking represents a confirmed passenger booking with fare details
+model Booking {
+  id                     Int              @id @default(autoincrement())
+  rideId                 Int
+  passengerId            Int
+  status                 BookingStatus    @default(PENDING)
+  
+  // Fare details
+  pickupLat              Float?           // Passenger's pickup latitude (temp logic)
+  pickupLng              Float?           // Passenger's pickup longitude
+  dropoffLat             Float?           // Passenger's dropoff latitude
+  dropoffLng             Float?           // Passenger's dropoff longitude
+  distanceTraveledKm     Float?           // Distance traveled by this passenger
+  calculatedFare         Float            // Final calculated fare for this passenger
+  
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  
+  ride                   Ride             @relation(fields: [rideId], references: [id])
+  payment                Payment?         // One-to-one relationship with Payment
+  
+  @@index([rideId])
+  @@index([passengerId])
+}
+
+// Payment tracks transaction details for each booking
+model Payment {
+  id                     Int              @id @default(autoincrement())
+  bookingId              Int              @unique
+  transactionId          String?          @unique  // For real payment gateways
+  status                 PaymentStatus    @default(PENDING)
+  amount                 Float            // Amount paid
+  paymentMethod          String           @default("MOCK")  // MOCK, CARD, UPI, etc.
+  
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  completedAt            DateTime?        // When payment was completed
+  
+  booking                Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 }
